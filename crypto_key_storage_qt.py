@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 
 
 APP_TITLE = "Encrypted Key Storage"
-APP_ICON_FILE = "app_icon.ico"
+APP_ICON_FILE = "DatabaseProject.ico"
 FILE_MAGIC = b"CKDB1"
 FILE_VERSION = 1
 PBKDF2_ITERATIONS = 600_000
