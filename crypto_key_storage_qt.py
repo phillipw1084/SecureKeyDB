@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.backends import default_backend
 
 from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex, QTimer
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtGui import QAction, QIcon, QValidator
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 
 
 APP_TITLE = "Encrypted Key Storage"
-APP_ICON_FILE = "DatabaseProject.ico"
+APP_ICON_FILE = "app_icon.ico"
 FILE_MAGIC = b"CKDB1"
 FILE_VERSION = 1
 PBKDF2_ITERATIONS = 600_000
@@ -61,14 +61,21 @@ ALG_CHOICES = ["RC4", "DES-OFB", "AES256"]
 class KeyRecord:
     index: int
     ckr: int
+    name: str
     key_id: str
     alg: str
     key: str
     notes: str = ""
 
+class HexUpperValidator(QValidator):
+    def validate(self, input_str, pos):
+        upper = input_str.upper()
+        if all(c in "0123456789ABCDEF" for c in upper):
+            return QValidator.Acceptable, upper, pos
+        return QValidator.Invalid, input_str, pos
 
 class KeyTableModel(QAbstractTableModel):
-    HEADERS = ["Index", "CKR #", "Key ID", "Alg", "Key", "Notes"]
+    HEADERS = ["ID", "CKR", "Name", "Key ID", "Alg", "Key", "Notes"]
 
     def __init__(self, records: Optional[List[KeyRecord]] = None):
         super().__init__()
@@ -92,12 +99,14 @@ class KeyTableModel(QAbstractTableModel):
         if col == 1:
             return str(rec.ckr)
         if col == 2:
-            return rec.key_id
+            return str(rec.name)
         if col == 3:
-            return rec.alg
+            return rec.key_id
         if col == 4:
-            return rec.key
+            return rec.alg
         if col == 5:
+            return rec.key
+        if col == 6:
             return rec.notes.replace("\n", " ")
         return None
 
@@ -302,16 +311,21 @@ class KeyStorageQt(QMainWindow):
         grid.setVerticalSpacing(8)
 
         self.ckr_input = QLineEdit()
-        self.ckr_input.setMaximumWidth(92)
+        self.ckr_input.setMaximumWidth(90)
         self.ckr_input.setPlaceholderText("Decimal")
 
         self.key_id_input = QLineEdit()
-        self.key_id_input.setMaximumWidth(104)
+        self.key_id_input.setValidator(HexUpperValidator(self))
+        self.key_id_input.setMaximumWidth(90)
         self.key_id_input.setPlaceholderText("Hex")
 
         self.alg_input = QComboBox()
         self.alg_input.addItems(ALG_CHOICES)
         self.alg_input.setMaximumWidth(120)
+
+        self.name_input = QLineEdit()
+        self.name_input.setMaximumWidth(150)
+        self.name_input.setPlaceholderText("Key Name")
 
         grid.addWidget(QLabel("CKR #"), 0, 0)
         grid.addWidget(self.ckr_input, 0, 1)
@@ -319,18 +333,21 @@ class KeyStorageQt(QMainWindow):
         grid.addWidget(self.key_id_input, 0, 3)
         grid.addWidget(QLabel("Algorithm"), 0, 4)
         grid.addWidget(self.alg_input, 0, 5)
-        grid.setColumnStretch(6, 1)
+        grid.addWidget(QLabel("Name"), 0, 6)
+        grid.addWidget(self.name_input, 0, 7)
+        grid.setColumnStretch(8, 1)
 
         self.key_input = QLineEdit()
+        self.key_input.setValidator(HexUpperValidator(self))
         self.key_input.setPlaceholderText("Hex key material")
         grid.addWidget(QLabel("Key hex"), 1, 0)
-        grid.addWidget(self.key_input, 1, 1, 1, 6)
+        grid.addWidget(self.key_input, 1, 1, 1, 8)
 
         self.notes_input = QPlainTextEdit()
         self.notes_input.setFixedHeight(92)
         self.notes_input.setPlaceholderText("Notes about this key")
         grid.addWidget(QLabel("Notes"), 2, 0, alignment=Qt.AlignTop)
-        grid.addWidget(self.notes_input, 2, 1, 1, 6)
+        grid.addWidget(self.notes_input, 2, 1, 1, 8)
 
         record_layout.addLayout(grid)
 
@@ -378,13 +395,15 @@ class KeyStorageQt(QMainWindow):
         header.setSectionResizeMode(1, QHeaderView.Fixed)
         header.setSectionResizeMode(2, QHeaderView.Fixed)
         header.setSectionResizeMode(3, QHeaderView.Fixed)
-        header.setSectionResizeMode(4, QHeaderView.Stretch)
+        header.setSectionResizeMode(4, QHeaderView.Fixed)
         header.setSectionResizeMode(5, QHeaderView.Stretch)
+        header.setSectionResizeMode(6, QHeaderView.Stretch)
 
         self.table.setColumnWidth(0, 52)
         self.table.setColumnWidth(1, 62)
         self.table.setColumnWidth(2, 78)
-        self.table.setColumnWidth(3, 82)
+        self.table.setColumnWidth(3, 78)
+        self.table.setColumnWidth(4, 82)
 
         self.table.selectionModel().selectionChanged.connect(self.on_table_select)
         table_layout.addWidget(self.table)
@@ -634,6 +653,7 @@ class KeyStorageQt(QMainWindow):
                 KeyRecord(
                     index=int(item["index"]),
                     ckr=int(item["ckr"]),
+                    name=str(item["name"]),
                     key_id=str(item["key_id"]).upper(),
                     alg=str(item["alg"]),
                     key=str(item["key"]).upper(),
@@ -756,6 +776,7 @@ class KeyStorageQt(QMainWindow):
     def _validate_record_input(self):
         ckr_text = self.ckr_input.text().strip()
         key_id = self.key_id_input.text().strip().upper().replace(" ", "")
+        name = self.name_input.text().strip()
         alg = self.alg_input.currentText().strip()
         key = self.key_input.text().strip().upper().replace(" ", "")
         notes = self.notes_input.toPlainText().strip()
@@ -856,7 +877,7 @@ class KeyStorageQt(QMainWindow):
             QMessageBox.information(self, "No database", "Create or open a database first.")
             return
         try:
-            ckr, key_id, alg, key, notes = self._validate_record_input()
+            ckr, name, key_id, alg, key, notes = self._validate_record_input()
         except ValueError as e:
             QMessageBox.warning(self, "Invalid record", str(e))
             return
@@ -865,14 +886,14 @@ class KeyStorageQt(QMainWindow):
             idx = self.selected_index
             for i, rec in enumerate(self.records):
                 if rec.index == idx:
-                    self.records[i] = KeyRecord(idx, ckr, key_id, alg, key, notes)
+                    self.records[i] = KeyRecord(idx, ckr, name, key_id, alg, key, notes)
                     break
             else:
-                self.records.append(KeyRecord(idx, ckr, key_id, alg, key, notes))
+                self.records.append(KeyRecord(idx, ckr, name, key_id, alg, key, notes))
             status_text = f"Record {idx} updated."
         else:
             idx = self._next_index()
-            self.records.append(KeyRecord(idx, ckr, key_id, alg, key, notes))
+            self.records.append(KeyRecord(idx, ckr, name, key_id, alg, key, notes))
             status_text = f"Record {idx} added."
 
         self.records.sort(key=lambda r: r.index)
@@ -897,6 +918,7 @@ class KeyStorageQt(QMainWindow):
     def clear_form(self):
         self.selected_index = None
         self.ckr_input.clear()
+        self.name_input.clear()
         self.key_id_input.clear()
         self.alg_input.setCurrentIndex(0)
         self.key_input.clear()
@@ -913,6 +935,7 @@ class KeyStorageQt(QMainWindow):
             return
         self.selected_index = rec.index
         self.ckr_input.setText(str(rec.ckr))
+        self.name_input.setText(rec.name)
         self.key_id_input.setText(rec.key_id)
         self.alg_input.setCurrentText(rec.alg)
         self.key_input.setText(rec.key)
